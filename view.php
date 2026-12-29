@@ -201,6 +201,11 @@ $okr_view_config = [
                     <span
                         class="okr-pill <?php echo okrPillClass($card['result_status']); ?>"><?php echo htmlspecialchars(okrStatusDisplayLabel($card['result_status'], $card['extended'])); ?></span>
                     <?php endif; ?>
+                    <?php if (okrCanDuplicateCard($card, $id_user, $okr_is_admin)): ?>
+                    <a href="okr/create.php?duplicate=<?php echo (int)$card['id']; ?>" class="btn btn-outline-secondary btn-sm"
+                        onclick="return confirm('Duplicate this OKR? A new OKR will open with the same Objective, Owner(s) and Key Result Progress (new Start/End Date, no Attachments or Reference Links). Any unsaved New OKR draft will be replaced.');">
+                        <i class="bi bi-files"></i> Duplicate</a>
+                    <?php endif; ?>
                     <?php if ($can_edit_card): ?>
                     <a href="okr/edit.php?id=<?php echo (int)$card['id']; ?>" class="btn btn-outline-secondary btn-sm">
                         <i class="bi bi-pencil"></i> Edit</a>

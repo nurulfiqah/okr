@@ -304,8 +304,15 @@ $okr_config = [
             <div class="okr-card-title-row">
                 <h6 class="okr-card-title"><i class="bi bi-file-earmark-text"></i> OKR<?php echo (int)$card['id']; ?>
                     Details</h6>
-                <span
-                    class="okr-pill <?php echo okrPillClass($card['result_status']); ?>"><?php echo htmlspecialchars($card['result_status']); ?></span>
+                <div class="d-flex align-items-center gap-2">
+                    <span
+                        class="okr-pill <?php echo okrPillClass($card['result_status']); ?>"><?php echo htmlspecialchars($card['result_status']); ?></span>
+                    <?php if (okrCanDuplicateCard($card, $id_user, $okr_is_admin)): ?>
+                    <a href="okr/create.php?duplicate=<?php echo (int)$card['id']; ?>" class="btn btn-outline-secondary btn-sm"
+                        onclick="if (!confirm('Duplicate this OKR? A new OKR will open with the same Objective, Owner(s) and Key Result Progress (new Start/End Date, no Attachments or Reference Links). Any unsaved New OKR draft will be replaced.')) { event.preventDefault(); event.stopPropagation(); return false; }">
+                        <i class="bi bi-files"></i> Duplicate</a>
+                    <?php endif; ?>
+                </div>
             </div>
             <p class="okr-card-hint">Fields marked <span class="okr-req">*</span> are required.</p>
             <?php if ($card['is_suspended']): ?>

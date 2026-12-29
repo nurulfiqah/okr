@@ -14,6 +14,20 @@ if ($okr_permission < 3 && !$okr_is_admin && !in_array((int)($struct ?? 0), [4, 
     exit;
 }
 
+// "Duplicate" (view.php/edit.php) lands here as ?duplicate=<id>: load the
+// copy into the draft session, then redirect to a plain create.php so a
+// refresh doesn't re-duplicate and wipe what the user has typed since.
+// Runs before okrEnsureDraftCard below, since the draft reset inside
+// okrStageDuplicateFromCard drops the old placeholder Draft row.
+$duplicate_id = (int)($_GET['duplicate'] ?? 0);
+if ($duplicate_id > 0) {
+    $_SESSION['okr_duplicate_notice'] = okrStageDuplicateFromCard($conn, $duplicate_id, (int)$id_user, $okr_is_admin);
+    header('Location: /odb/okr/create.php');
+    exit;
+}
+$duplicate_notice = $_SESSION['okr_duplicate_notice'] ?? null;
+unset($_SESSION['okr_duplicate_notice']);
+
 // Eagerly creates (or reuses) a real Draft-status okr_cards row the moment
 // this page opens, so the in-progress OKR has a stable id immediately - see
 // okrEnsureDraftCard() in lib.php for why (the Link ATEM modal's "Create New
@@ -270,8 +284,32 @@ $okr_config = [
     'draft'           => $session_draft,
     'draftCardId'     => $draft_card_id,
     'okrViewUrl'      => 'okr/view.php',
+    'isDuplicate'     => !empty($_SESSION['okr_draft_duplicate_of']),
 ];
 ?>
+
+<?php if ($duplicate_notice): ?>
+<div class="okr-alert-notice mb-3">
+    <?php if (!empty($duplicate_notice['success'])): ?>
+    <i class="bi bi-files"></i> <strong>Duplicated from OKR<?php echo (int)$duplicate_notice['source_id']; ?>.</strong>
+    Objective, Owner(s) and Key Result Progress have been copied (Attachments and Reference Links are not).
+    Set the new Start/End Date, then save - the new OKR will be saved as Draft.
+    <?php if (!empty($duplicate_notice['skipped_owners'])): ?>
+    <span class="okr-alert-notice-meta">Not copied as owner (no longer active staff):
+        <?php echo htmlspecialchars(implode(', ', $duplicate_notice['skipped_owners'])); ?> - please tag a new owner.</span>
+    <?php endif; ?>
+    <?php else: ?>
+    <i class="bi bi-exclamation-triangle"></i> <?php echo htmlspecialchars($duplicate_notice['message'] ?? 'Could not duplicate the OKR.'); ?>
+    <?php endif; ?>
+</div>
+<?php elseif (!empty($_SESSION['okr_draft_duplicate_of'])): ?>
+<?php // Reopened later (e.g. tab closed mid-duplicate) - the draft session
+      // still holds the duplicate, so keep explaining why it saves as Draft. ?>
+<div class="okr-alert-notice mb-3">
+    <i class="bi bi-files"></i> <strong>This New OKR is a duplicate of OKR<?php echo (int)$_SESSION['okr_draft_duplicate_of']; ?></strong>
+    and will be saved as Draft. To start a blank OKR instead, click Cancel, then Cancel OKR.
+</div>
+<?php endif; ?>
 
 <div class="okr-bento">
 
@@ -402,7 +440,7 @@ $okr_config = [
 </div>
 <div class="okr-save-bar">
     <button type="button" class="btn btn-outline-secondary" id="okr-cancel-btn">Cancel</button>
-    <button type="button" class="btn btn-primary" id="okr-save-btn">Save OKR</button>
+    <button type="button" class="btn btn-primary" id="okr-save-btn"><?php echo !empty($_SESSION['okr_draft_duplicate_of']) ? 'Save as Draft' : 'Save OKR'; ?></button>
 </div>
 
 <!-- Leave / cancel confirmation modal -->

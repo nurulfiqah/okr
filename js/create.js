@@ -2404,7 +2404,7 @@
                 } else {
                     setError('okr-save', res.message || 'Failed to save OKR.');
                     scrollToFirstError();
-                    if (btn) { btn.disabled = false; btn.textContent = 'Save OKR'; }
+                    if (btn) { btn.disabled = false; btn.textContent = CFG.isDuplicate ? 'Save as Draft' : 'Save OKR'; }
                 }
             })
             .catch(function () {
@@ -2479,8 +2479,10 @@
     }
     bindLeaveGuard();
 
+    // A duplicated OKR always saves as Draft (backend.php's createCard
+    // enforces this too) - so validate it as one as well.
     document.getElementById('okr-save-btn').addEventListener('click', function () {
-        saveOkr('final');
+        saveOkr(CFG.isDuplicate ? 'draft' : 'final');
     });
 
     hydrateDraftState(CFG.draft);

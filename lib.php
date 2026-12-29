@@ -898,6 +898,7 @@ function okrClearDraftSession($conn = null) {
     $_SESSION['okr_draft_reflinks'] = [];
     $_SESSION['okr_draft_keyresults'] = [];
     unset($_SESSION['okr_draft_state']);
+    unset($_SESSION['okr_draft_duplicate_of']);
 
     // Explicit "Cancel OKR" is an unambiguous signal to drop the placeholder
     // Draft row okrEnsureDraftCard() created on page load too - no child rows
@@ -940,6 +941,107 @@ function okrFinalizeStagedAttachments($conn, $card_id, $uploaded_by) {
     }
 
     $_SESSION['okr_draft_files'] = [];
+}
+
+// Duplicate OKR: issuer or admin, on any card that's a real issued OKR (not
+// a Draft - a Draft may be the requester's own create.php placeholder row,
+// which okrStageDuplicateFromCard's draft reset would delete out from under it).
+function okrCanDuplicateCard($card, $requester_id, $is_admin) {
+    return $card['result_status'] !== OKR_STATUS_DRAFT
+        && ($is_admin || $card['issuer_staff_id'] === (int)$requester_id);
+}
+
+// Loads a copy of an existing card into the create.php draft session, so
+// create.php opens prefilled: Objective, Owner(s) and Key Results (+ Subtasks)
+// are copied. Start/End Date start empty (a new period), and Issuer/Department
+// are always the requester's own. Attachments and Reference Links are deliberately
+// NOT copied - the new OKR starts with none. $_SESSION['okr_draft_duplicate_of']
+// marks the draft as a duplicate, which makes createCard always save it as
+// Draft (never straight to Active) - the issuer activates it later from
+// edit.php's Timeline. Copied Key Results/Subtasks are reset to Active
+// with no dates, and never carry over atem_id (an ATEM links back to one KR
+// only - okrBackfillAtemOkrLink would move that link off the original OKR).
+// Replaces whatever create.php draft was in progress.
+// Returns ['success' => bool, 'message' => ..., 'source_id' => ...,
+// 'skipped_owners' => [names of inactive owners that weren't copied]].
+function okrStageDuplicateFromCard($conn, $source_id, $requester_id, $is_admin) {
+    $source_id = (int)$source_id;
+    $result = mysqli_query($conn, okrCardSelectSql("c.id = $source_id"));
+    if (!$result || mysqli_num_rows($result) === 0) {
+        return ['success' => false, 'message' => 'The OKR to duplicate was not found.'];
+    }
+    $card = okrFormatCard(mysqli_fetch_assoc($result));
+    if (!okrCanDuplicateCard($card, $requester_id, $is_admin)) {
+        return ['success' => false, 'message' => 'Only the issuer or an admin can duplicate this OKR.'];
+    }
+
+    okrClearDraftSession($conn);
+    $_SESSION['okr_draft_duplicate_of'] = $source_id;
+
+    // Owner(s) - same shape create.js keeps in ownerState / saveDraftState's
+    // owner_state. dept_id is whichever of the owner's departments is in the
+    // source card's dept_scope (falls back to their first department).
+    $scope_ids = okrDeptIdsFromCsv($card['dept_scope']);
+    // Inactive staff (recycle = 1) are skipped - same rule as create.php's
+    // Owner picker, which never lists them - and reported back by name so
+    // create.php can explain why an owner is missing.
+    $owner_state = [];
+    $skipped_owners = [];
+    foreach ([$card['owner_staff_id'], $card['owner2_staff_id']] as $owner_id) {
+        if (empty($owner_id)) {
+            continue;
+        }
+        $sres = mysqli_query($conn, 'SELECT id, nama_staff, department, recycle FROM staff WHERE id = ' . (int)$owner_id);
+        $srow = $sres ? mysqli_fetch_assoc($sres) : null;
+        if (!$srow) {
+            continue;
+        }
+        if ((int)$srow['recycle'] === 1) {
+            $skipped_owners[] = $srow['nama_staff'];
+            continue;
+        }
+        $owner_depts = okrDeptIdsFromCsv($srow['department']);
+        $matching = array_values(array_intersect($owner_depts, $scope_ids));
+        $dept_id = $matching[0] ?? ($owner_depts[0] ?? null);
+        $dept_name = '';
+        if ($dept_id) {
+            $dres = mysqli_query($conn, 'SELECT depart_name FROM staff_department WHERE id = ' . (int)$dept_id);
+            if ($dres && ($drow = mysqli_fetch_assoc($dres))) {
+                $dept_name = $drow['depart_name'];
+            }
+        }
+        $owner_state[] = [
+            'staff_id'        => (int)$srow['id'],
+            'staff_name'      => $srow['nama_staff'],
+            'dept_id'         => $dept_id ? (int)$dept_id : null,
+            'department_name' => $dept_name,
+        ];
+    }
+    // Same keys create.js's buildDraftState()/hydrateDraftState() use.
+    // Start/End Date are deliberately not copied - a duplicate is a new
+    // period, so the user picks fresh dates.
+    $_SESSION['okr_draft_state'] = [
+        'objective'   => $card['objective'],
+        'owner_state' => $owner_state,
+    ];
+
+    // okrFetchKeyResults orders by sort_order, which doesn't guarantee a
+    // parent comes before its subtasks - so stage every top-level row first.
+    $active_id = okrStatusIdByValue($conn, OKR_STATUS_ACTIVE);
+    $key_results = okrFetchKeyResults($conn, $source_id);
+    $token_by_kr_id = [];
+    foreach ($key_results as $kr) {
+        if ($kr['parent_id'] === null) {
+            $token_by_kr_id[$kr['id']] = okrStageKeyResult($kr['description'], null, null, $active_id);
+        }
+    }
+    foreach ($key_results as $kr) {
+        if ($kr['parent_id'] !== null && isset($token_by_kr_id[$kr['parent_id']])) {
+            okrStageKeyResultSubtask($token_by_kr_id[$kr['parent_id']], $kr['description'], null, null, $active_id);
+        }
+    }
+
+    return ['success' => true, 'source_id' => $source_id, 'skipped_owners' => $skipped_owners];
 }
 
 // Admin toggle (okr_config.backdate_enabled) - when false, date pickers

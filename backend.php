@@ -266,6 +266,11 @@ if ($action === 'createCard' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $mode        = trim($_POST['mode'] ?? 'final');
+    // A duplicated OKR (okrStageDuplicateFromCard) always saves as Draft.
+    $duplicate_of = (int)($_SESSION['okr_draft_duplicate_of'] ?? 0);
+    if ($duplicate_of > 0) {
+        $mode = 'draft';
+    }
     $objective   = trim($_POST['objective'] ?? '');
     $owner_id    = (int)($_POST['owner_staff_id'] ?? 0);
     $owner2_id   = (int)($_POST['owner2_staff_id'] ?? 0);
@@ -378,7 +383,12 @@ if ($action === 'createCard' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         okrFinalizeStagedKeyResults($conn, $new_id, $requester_id);
         unset($_SESSION['okr_draft_state']);
         unset($_SESSION['okr_draft_card_id']);
-        okrLogAudit($conn, $new_id, $requester_id, 'created', null, $mode === 'draft' ? 'OKR card saved as draft.' : 'OKR card created.');
+        unset($_SESSION['okr_draft_duplicate_of']);
+        $created_summary = $mode === 'draft' ? 'OKR card saved as draft.' : 'OKR card created.';
+        if ($duplicate_of > 0) {
+            $created_summary = 'OKR card duplicated from OKR' . $duplicate_of . ', saved as draft.';
+        }
+        okrLogAudit($conn, $new_id, $requester_id, 'created', null, $created_summary);
         echo json_encode(['success' => true, 'id' => $new_id]);
     } else {
         echo json_encode(['success' => false, 'message' => 'Database error: ' . mysqli_error($conn)]);
